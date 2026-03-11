@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Controle de Bloco Cirúrgico</title>
+    
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+    
+    <style>
+        body { font-family: -apple-system, sans-serif; background: #f1f5f9; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .animate-fade-in { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script>
+      // INICIALIZAÇÃO FIREBASE
+      const firebaseConfig = {
+        apiKey: "AIzaSyAicrUUVodI5hXjvlKsObpsu4COsj4zKzM",
+        authDomain: "controle-efetivo-gdaae.firebaseapp.com",
+        projectId: "controle-efetivo-gdaae",
+        storageBucket: "controle-efetivo-gdaae.firebasestorage.app",
+        messagingSenderId: "429973959348",
+        appId: "1:429973959348:web:9ab69b7cb1efe242ab5de1"
+      };
+      firebase.initializeApp(firebaseConfig);
+      const auth = firebase.auth();
+    </script>
+
+    <script type="text/babel">
+      const { useState, useEffect } = React;
+
+      // BANCO DE PROCEDIMENTOS
+      const DADOS_CIRURGIAS = {
+          "Geral": ["Apendicectomia", "Colecistectomia", "Hernioplastia", "Outros"],
+          "Ortopédica": ["Artroscopia de Joelho", "Artroplastia de Quadril", "Correção de Fratura", "Outros"],
+          "Urológica": ["Vasectomia", "Postectomia", "Nefrectomia", "Outros"],
+          "Ginecológica": ["Histerectomia", "Laqueadura", "Parto Cesárea", "Outros"],
+          "Oftalmológica": ["Catarata", "Pterígio", "Vitrectomia", "Outros"],
+          "Otorrinolaringológica": ["Amigdalectomia", "Rinoplastia", "Septoplastia", "Outros"],
+          "Bucomaxilo": ["Extração de Siso", "Cirurgia Ortognática", "Outros"],
+          "Dermatologia": ["Exérese de Lesão", "Biópsia", "Outros"]
+      };
+
+      const inputCss = "w-full px-4 py-3 border-2 border-slate-200 rounded-xl text-sm font-bold text-slate-700 bg-white outline-none focus:border-sky-500";
+      const labelCss = "text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1.5";
+
+      function BlocoCirurgicoApp() {
+        const [user, setUser] = useState(null);
+        const [email, setEmail] = useState('');
+        const [password, setPassword] = useState('');
+        const [activeTab, setActiveTab] = useState('registro');
+
+        // ESTADOS DO FORMULÁRIO
+        const [dataCirurgia, setDataCirurgia] = useState(new Date().toISOString().split('T')[0]);
+        const [nomePaciente, setNomePaciente] = useState('');
+        const [natureza, setNatureza] = useState('');
+        const [porte, setPorte] = useState('');
+        const [especialidade, setEspecialidade] = useState('');
+        const [cirurgia, setCirurgia] = useState('');
+        const [recuperacao, setRecuperacao] = useState('');
+        const [alta, setAlta] = useState('');
+
+        // CARREGA OS DADOS SALVOS COM PROTEÇÃO CONTRA VALORES NULOS
+        const [registros, setRegistros] = useState(() => {
+            try {
+                const salvos = localStorage.getItem('bloco_cirurgico_db_v6');
+                if (salvos) {
+                    const arraySalvo = JSON.parse(salvos);
+                    return Array.isArray(arraySalvo) ? arraySalvo : [];
+                }
+            } catch (e) { console.error(e); }
+            return [];
+        });
+
+        // MONITORA O LOGIN
+        useEffect(() => {
+          const unsubscribe = auth.onAuthStateChanged((u) => setUser(u));
+          return unsubscribe;
+        }, []);
+
+        // FUNÇÃO DE REGISTRAR BLINDADA
+        const handleRegistrar = () => {
+            // Validação detalhada para avisar exatamente o que falta
+            let camposFaltando = [];
+            if (!nomePaciente.trim()) camposFaltando.push("Nome do Paciente");
+            if (!natureza) camposFaltando.push("Natureza");
+            if (!porte) camposFaltando.push("Porte Cirúrgico");
+            if (!especialidade) camposFaltando.push("Especialidade");
+            if (!cirurgia) camposFaltando.push("Procedimento");
+            if (!recuperacao) camposFaltando.push("Sala de Recuperação");
+            if (!alta) camposFaltando.push("Destino da Alta");
+
+            if (camposFaltando.length > 0) {
+                alert("Atenção, faltam os seguintes campos:\n\n- " + camposFaltando.join("\n- "));
+                return;
+            }
+
+            const dataHoraAtual = new Date();
+            const timestampRegistro = dataHoraAtual.toLocaleDateString('pt-BR') + ' às ' + dataHoraAtual.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+            const novoRegistro = {
+                id: Date.now(),
+                timestamp: timestampRegistro,
+                data: dataCirurgia,
+                paciente: nomePaciente.trim().toUpperCase(),
+                natureza: natureza, 
+                porte: porte, 
+                especialidade: especialidade, 
+                cirurgia: cirurgia, 
+                recuperacao: recuperacao, 
+                alta: alta
+            };
+
+            // Atualiza o estado visual
+            const novaLista = [novoRegistro, ...registros];
+            setRegistros(novaLista);
+            
+            // Tenta salvar no navegador
+            try { localStorage.setItem('bloco_cirurgico_db_v6', JSON.stringify(novaLista)); } catch(e){}
+            
+            // Limpa o formulário, mantendo apenas a data
+            setNomePaciente(''); setNatureza(''); setPorte(''); setEspecialidade(''); 
+            setCirurgia(''); setRecuperacao(''); setAlta('');
+            
+            // Força a mudança para a aba histórico para ver o resultado instantaneamente
+            setActiveTab('historico');
+        };
+
+        const deletarRegistro = (id) => {
+            if(window.confirm("Deseja apagar este registro permanentemente?")) {
+                const novaLista = registros.filter(r => r.id !== id);
+                setRegistros(novaLista);
+                try { localStorage.setItem('bloco_cirurgico_db_v6', JSON.stringify(novaLista)); } catch(e){}
+            }
+        };
+
+        // CÁLCULO DO DASHBOARD PROTEGIDO
+        const calcularEstatisticas = () => {
+            let stats = {
+                total: registros.length || 0,
+                natureza: { 'Eletiva': 0, 'Urgência': 0, 'Emergência': 0 },
+                porte: { 'Pequeno Porte': 0, 'Médio Porte': 0, 'Grande Porte': 0 },
+                sr: { 'Sim': 0, 'Não': 0 },
+                alta: { 'Casa': 0, 'UPI': 0, 'UTI': 0 },
+                especialidade: {}
+            };
+
+            registros.forEach(r => {
+                if (r.natureza && stats.natureza[r.natureza] !== undefined) stats.natureza[r.natureza]++;
+                if (r.porte && stats.porte[r.porte] !== undefined) stats.porte[r.porte]++;
+                if (r.recuperacao && stats.sr[r.recuperacao] !== undefined) stats.sr[r.recuperacao]++;
+                if (r.alta && stats.alta[r.alta] !== undefined) stats.alta[r.alta]++;
+                if (r.especialidade) {
+                    stats.especialidade[r.especialidade] = (stats.especialidade[r.especialidade] || 0) + 1;
+                }
+            });
+
+            return stats;
+        };
+
+        const stats = calcularEstatisticas();
+
+        // TELA DE LOGIN
+        if (!user) {
+          return (
+            <div className="min-h-screen flex items-center justify-center bg-slate-900 p-6">
+                <div className="max-w-md w-full bg-white p-8 rounded-2xl shadow-2xl">
+                    <div className="text-center mb-8">
+                        <div className="mx-auto h-20 w-20 bg-sky-600 rounded-2xl shadow-lg flex items-center justify-center text-4xl text-white mb-4">⚕️</div>
+                        <h2 className="text-3xl font-extrabold text-slate-900">Bloco Cirúrgico</h2>
+                        <p className="text-sm text-slate-500 font-bold uppercase mt-2">Acesso Restrito</p>
+                    </div>
+                    <div className="space-y-4">
+                        <input type="email" value={email} onChange={e => setEmail(e.target.value)} className={inputCss} placeholder="Email" />
+                        <input type="password" value={password} onChange={e => setPassword(e.target.value)} className={inputCss} placeholder="Senha" />
+                        <button type="button" onClick={() => auth.signInWithEmailAndPassword(email, password).catch(err => alert("Erro: " + err.message))} className="w-full py-4 rounded-xl font-extrabold text-white bg-sky-600 hover:bg-sky-700 transition-colors mt-4">ENTRAR NO SISTEMA</button>
+                    </div>
+                </div>
+            </div>
+          );
+        }
+
+        // TELA PRINCIPAL
+        return (
+          <div className="min-h-screen bg-slate-100 pb-20">
+            {/* CABEÇALHO */}
+            <div className="bg-slate-900 text-white shadow-lg sticky top-0 z-40">
+              <div className="px-6 py-4 max-w-5xl mx-auto flex justify-between items-center">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-sky-600 rounded-lg flex items-center justify-center text-xl">⚕️</div>
+                  <div><h1 className="text-xl font-bold">UCC</h1><p className="text-xs text-sky-300">Painel Operacional</p></div>
+                </div>
+                <button type="button" onClick={() => auth.signOut()} className="bg-slate-700 hover:bg-red-600 px-4 py-2 rounded-lg text-xs font-bold transition-colors">Sair</button>
+              </div>
+            </div>
+
+            <div className="px-4 sm:px-6 mt-6 max-w-5xl mx-auto">
+              
+              {/* MENU DE NAVEGAÇÃO */}
+              <div className="flex gap-2 bg-white rounded-t-xl shadow-sm p-2 border-b-4 border-sky-600 overflow-x-auto custom-scrollbar">
+                <button type="button" onClick={() => setActiveTab('registro')} className={`px-5 py-3 rounded-lg font-bold text-sm whitespace-nowrap transition-colors ${activeTab === 'registro' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>📝 Novo Registro</button>
+                <button type="button" onClick={() => setActiveTab('historico')} className={`px-5 py-3 rounded-lg font-bold text-sm whitespace-nowrap transition-colors ${activeTab === 'historico' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>🕒 Histórico ({registros.length})</button>
+                <button type="button" onClick={() => setActiveTab('dashboard')} className={`px-5 py-3 rounded-lg font-bold text-sm whitespace-nowrap transition-colors ${activeTab === 'dashboard' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>📊 Dashboard</button>
+              </div>
+
+              {/* ABA: NOVO REGISTRO (Removida a tag <form> que causava o recarregamento fantasma) */}
+              {activeTab === 'registro' && (
+                <div className="bg-white rounded-b-xl shadow-lg p-6 sm:p-8 animate-fade-in space-y-6">
+                    
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-5 rounded-xl border border-slate-200">
+                      <div><label className={labelCss}>Data da Cirurgia</label><input type="date" value={dataCirurgia} onChange={e => setDataCirurgia(e.target.value)} className={inputCss} /></div>
+                      <div><label className={labelCss}>Nome do Paciente</label><input type="text" placeholder="Ex: João da Silva" value={nomePaciente} onChange={e => setNomePaciente(e.target.value)} className={inputCss} /></div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className={labelCss}>Natureza</label>
+                        <select value={natureza} onChange={e => setNatureza(e.target.value)} className={inputCss}>
+                          <option value="">Selecione...</option><option value="Eletiva">Eletiva</option><option value="Urgência">Urgência</option><option value="Emergência">Emergência</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className={labelCss}>Porte Cirúrgico</label>
+                        <select value={porte} onChange={e => setPorte(e.target.value)} className={inputCss}>
+                          <option value="">Selecione...</option><option value="Pequeno Porte">Pequeno Porte</option><option value="Médio Porte">Médio Porte</option><option value="Grande Porte">Grande Porte</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className={labelCss}>Especialidade</label>
+                        <select value={especialidade} onChange={e => { setEspecialidade(e.target.value); setCirurgia(''); }} className={inputCss}>
+                          <option value="">Selecione...</option>
+                          {Object.keys(DADOS_CIRURGIAS).map(esp => <option key={esp} value={esp}>{esp}</option>)}
+                        </select>
+                      </div>
+                      {especialidade && (
+                        <div className="animate-fade-in">
+                          <label className={`${labelCss} text-sky-600`}>Procedimento</label>
+                          <select value={cirurgia} onChange={e => setCirurgia(e.target.value)} className={`${inputCss} border-sky-300 bg-sky-50`}>
+                            <option value="">Selecione...</option>
+                            {DADOS_CIRURGIAS[especialidade].map(proc => <option key={proc} value={proc}>{proc}</option>)}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-5 rounded-xl border border-slate-200">
+                      <div>
+                        <label className={labelCss}>Sala de Recuperação (SR)</label>
+                        <select value={recuperacao} onChange={e => setRecuperacao(e.target.value)} className={inputCss}>
+                          <option value="">Selecione...</option><option value="Sim">Sim</option><option value="Não">Não</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className={labelCss}>Destino da Alta</label>
+                        <select value={alta} onChange={e => setAlta(e.target.value)} className={inputCss}>
+                          <option value="">Selecione...</option><option value="Casa">Casa</option><option value="UPI">UPI</option><option value="UTI">UTI</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Botão que agora NÃO recarrega a página em hipótese alguma */}
+                    <button type="button" onClick={handleRegistrar} className="w-full bg-green-600 hover:bg-green-700 text-white py-4 rounded-xl font-black text-sm shadow-lg shadow-green-200 mt-4 transition-transform active:scale-95">
+                      💾 CONFIRMAR E SALVAR REGISTRO
+                    </button>
+                </div>
+              )}
+
+              {/* ABA: HISTÓRICO */}
+              {activeTab === 'historico' && (
+                <div className="bg-white rounded-b-xl shadow-lg p-6 sm:p-8 animate-fade-in">
+                  <h3 className="font-black text-lg text-slate-800 mb-6 border-b border-slate-100 pb-4">🕒 Histórico de Lançamentos ({registros.length})</h3>
+                  {registros.length === 0 ? (
+                      <p className="text-center text-slate-400 font-bold py-10 border-2 border-dashed border-slate-200 rounded-xl">Nenhum registro encontrado.</p>
+                  ) : (
+                      <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-2 custom-scrollbar">
+                          {registros.map(reg => (
+                              <div key={reg.id} className="bg-slate-50 border border-slate-200 p-5 rounded-xl flex flex-col md:flex-row justify-between md:items-center gap-4">
+                                  <div className="flex-1">
+                                      <div className="flex items-center gap-3 mb-1">
+                                        <p className="font-black text-lg text-slate-800">{reg.paciente}</p>
+                                        <span className="text-[10px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded font-bold">
+                                            Data: {reg.data ? reg.data.split('-').reverse().join('/') : ''}
+                                        </span>
+                                      </div>
+                                      <p className="text-xs font-bold text-slate-500 uppercase mb-3">
+                                          {reg.especialidade} <span className="text-sky-500 font-black px-1">•</span> {reg.cirurgia}
+                                      </p>
+                                      <div className="flex flex-wrap gap-2 text-[10px] font-bold uppercase">
+                                          <span className="bg-blue-100 text-blue-700 px-2 py-1 rounded-md">{reg.natureza}</span>
+                                          <span className="bg-purple-100 text-purple-700 px-2 py-1 rounded-md">{reg.porte}</span>
+                                          <span className="bg-orange-100 text-orange-700 px-2 py-1 rounded-md">SR: {reg.recuperacao}</span>
+                                          <span className="bg-emerald-100 text-emerald-700 px-2 py-1 rounded-md">Alta: {reg.alta}</span>
+                                      </div>
+                                  </div>
+                                  <div className="text-right border-t md:border-t-0 md:border-l border-slate-200 pt-3 md:pt-0 pl-0 md:pl-4">
+                                      <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mb-1">Registrado em:</p>
+                                      <p className="text-xs font-bold bg-white border border-slate-200 px-2 py-1 rounded">{reg.timestamp}</p>
+                                      <button type="button" onClick={() => deletarRegistro(reg.id)} className="mt-3 bg-red-100 hover:bg-red-500 text-red-600 hover:text-white w-full md:w-auto px-4 py-2 rounded-lg text-xs font-bold transition-colors">Excluir</button>
+                                  </div>
+                              </div>
+                          ))}
+                      </div>
+                  )}
+                </div>
+              )}
+
+              {/* ABA: DASHBOARD */}
+              {activeTab === 'dashboard' && (
+                <div className="animate-fade-in space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="bg-sky-600 text-white rounded-xl p-6 text-center shadow-lg flex flex-col justify-center items-center">
+                          <p className="text-xs font-black uppercase tracking-widest opacity-80 mb-2">Total de Cirurgias</p>
+                          <p className="text-6xl font-black leading-none">{stats.total}</p>
+                      </div>
+                      <div className="bg-white rounded-xl p-5 shadow-md border border-slate-200 flex flex-col justify-center">
+                          <p className="text-[10px] font-black uppercase text-slate-400 mb-3 border-b border-slate-100 pb-2 tracking-widest">Por Natureza</p>
+                          <div className="space-y-2">
+                              <p className="text-xs font-bold flex justify-between"><span className="text-slate-600">Eletiva:</span> <span className="text-blue-600">{stats.natureza['Eletiva']}</span></p>
+                              <p className="text-xs font-bold flex justify-between"><span className="text-slate-600">Urgência:</span> <span className="text-orange-500">{stats.natureza['Urgência']}</span></p>
+                              <p className="text-xs font-bold flex justify-between"><span className="text-slate-600">Emergência:</span> <span className="text-red-500">{stats.natureza['Emergência']}</span></p>
+                          </div>
+                      </div>
+                      <div className="bg-white rounded-xl p-5 shadow-md border border-slate-200 flex flex-col justify-center">
+                          <p className="text-[10px] font-black uppercase text-slate-400 mb-3 border-b border-slate-100 pb-2 tracking-widest">Por Porte</p>
+                          <div className="space-y-2">
+                              <p className="text-xs font-bold flex justify-between"><span className="text-slate-600">Pequeno Porte:</span> <span className="text-emerald-600">{stats.porte['Pequeno Porte']}</span></p>
+                              <p className="text-xs font-bold flex justify-between"><span className="text-slate-600">Médio Porte:</span> <span className="text-yellow-600">{stats.porte['Médio Porte']}</span></p>
+                              <p className="text-xs font-bold flex justify-between"><span className="text-slate-600">Grande Porte:</span> <span className="text-purple-600">{stats.porte['Grande Porte']}</span></p>
+                          </div>
+                      </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="bg-white rounded-xl p-6 shadow-md border border-slate-200">
+                          <p className="text-[10px] font-black uppercase text-slate-400 mb-4 border-b border-slate-100 pb-2 tracking-widest">Passagem por S.R. e Alta</p>
+                          <div className="grid grid-cols-2 gap-4">
+                              <div>
+                                  <p className="text-xs font-bold text-slate-500 mb-2">S. Recuperação</p>
+                                  <div className="space-y-1">
+                                    <p className="text-xs font-bold bg-slate-50 p-2.5 border border-slate-100 rounded flex justify-between"><span className="text-slate-600">Sim:</span> <span className="text-slate-900">{stats.sr['Sim']}</span></p>
+                                    <p className="text-xs font-bold bg-slate-50 p-2.5 border border-slate-100 rounded flex justify-between"><span className="text-slate-600">Não:</span> <span className="text-slate-900">{stats.sr['Não']}</span></p>
+                                  </div>
+                              </div>
+                              <div>
+                                  <p className="text-xs font-bold text-slate-500 mb-2">Destino de Alta</p>
+                                  <div className="space-y-1">
+                                    <p className="text-xs font-bold bg-slate-50 p-2.5 border border-slate-100 rounded flex justify-between"><span className="text-slate-600">Casa:</span> <span className="text-slate-900">{stats.alta['Casa']}</span></p>
+                                    <p className="text-xs font-bold bg-slate-50 p-2.5 border border-slate-100 rounded flex justify-between"><span className="text-slate-600">UPI:</span> <span className="text-slate-900">{stats.alta['UPI']}</span></p>
+                                    <p className="text-xs font-bold bg-slate-50 p-2.5 border border-slate-100 rounded flex justify-between"><span className="text-slate-600">UTI:</span> <span className="text-slate-900">{stats.alta['UTI']}</span></p>
+                                  </div>
+                              </div>
+                          </div>
+                      </div>
+
+                      <div className="bg-white rounded-xl p-6 shadow-md border border-slate-200">
+                          <p className="text-[10px] font-black uppercase text-slate-400 mb-4 border-b border-slate-100 pb-2 tracking-widest">Especialidades Realizadas</p>
+                          {Object.keys(stats.especialidade).length === 0 ? (
+                              <div className="text-center py-6 text-slate-400 font-bold border-2 border-dashed border-slate-100 rounded-lg">Sem dados computados</div>
+                          ) : (
+                              <div className="space-y-2 max-h-36 overflow-y-auto pr-2 custom-scrollbar">
+                                  {Object.keys(stats.especialidade).map(esp => (
+                                      <div key={esp} className="flex justify-between items-center bg-slate-50 p-3 border border-slate-100 rounded-lg hover:bg-slate-100 transition-colors">
+                                          <span className="text-xs font-bold text-slate-700 uppercase">{esp}</span>
+                                          <span className="bg-sky-100 text-sky-700 px-2.5 py-0.5 rounded font-black text-xs">{stats.especialidade[esp]}</span>
+                                      </div>
+                                  ))}
+                              </div>
+                          )}
+                      </div>
+                  </div>
+                </div>
+              )}
+
+            </div>
+          </div>
+        );
+      }
+
+      const root = ReactDOM.createRoot(document.getElementById('root'));
+      root.render(<BlocoCirurgicoApp />);
+    </script>
+</body>
+</html>
